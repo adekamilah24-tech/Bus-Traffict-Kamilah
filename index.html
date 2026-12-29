@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pelayaran Iman - 3D Ocean Traffic PAI Kelas 8</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js untuk Animasi 3D Laut & Kapal -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js untuk Efek Suara (Tanpa URL Eksternal) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Fredoka & Nunito -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background: #0284c7;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        h1, h2, h3, .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+        }
+        .glass-panel {
+            background: rgba(12, 74, 110, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 2px solid rgba(125, 211, 252, 0.45);
+            box-shadow: 0 18px 40px rgba(2, 6, 23, 0.45);
+        }
+        .game-btn {
+            transition: all 0.12s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+        }
+        .game-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 7px 0 rgba(0, 0, 0, 0.28);
+        }
+        .game-btn:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.3s ease-out forwards;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .animate-shake {
+            animation: shake 0.38s ease-in-out;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- Canvas 3D Three.js -->
+    <div id="canvas-container"></div>
+
+    <!-- Layer Antarmuka (UI) -->
+    <div class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
+
+        <!-- HUD & Kotak Pertanyaan Atas (Saat Bermain) -->
+        <div id="hud-container" class="hidden w-full max-w-3xl mx-auto space-y-2.5 pointer-events-auto animate-pop">
+            <!-- Baris Info: Soal, Nilai, Nyawa, Suara -->
+            <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-sky-500/30 border border-sky-300/40 rounded-xl px-3 py-1 text-center">
+                        <div class="text-[10px] uppercase tracking-wider text-sky-200 font-bold">Soal</div>
+                        <div id="question-progress" class="font-display font-bold text-base sm:text-lg leading-none">1 / 5</div>
+                    </div>
+                    <div class="bg-amber-500/20 border border-amber-300/40 rounded-xl px-3 py-1 text-center">
+                        <div class="text-[10px] uppercase tracking-wider text-amber-200 font-bold">Nilai</div>
+                        <div id="score-display" class="font-display font-bold text-base sm:text-lg text-amber-300 leading-none">0</div>
+                    </div>
+                </div>
+
+                <div id="feedback-pill" class="hidden px-3 py-1 rounded-full text-xs sm:text-sm font-bold shadow"></div>
+
+                <div class="flex items-center gap-2.5">
+                    <div class="bg-rose-500/20 border border-rose-300/40 rounded-xl px-3 py-1 text-center">
+                        <div class="text-[10px] uppercase tracking-wider text-rose-200 font-bold">Nyawa</div>
+                        <div id="lives-display" class="text-sm sm:text-base leading-none tracking-widest">❤️❤️❤️</div>
+                    </div>
+                    <button id="sound-toggle" class="p-2 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/40" title="Suara">
+                        <span id="sound-icon">🔊</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Panel Pertanyaan & Legenda 3 Jalur -->
+            <div id="question-panel" class="glass-panel rounded-2xl p-3 sm:p-4 text-center">
+                <p id="question-text" class="font-display text-sm sm:text-lg font-semibold text-white leading-snug mb-2.5">
+                    Memuat pertanyaan...
+                </p>
+                <div class="grid grid-cols-3 gap-2 text-xs sm:text-sm font-bold">
+                    <button onclick="setLane(-1)" class="bg-rose-500/80 hover:bg-rose-500 border border-rose-200/60 rounded-xl py-1.5 px-2 transition-all flex items-center justify-center gap-1">
+                        <span class="bg-white/20 px-1.5 rounded text-[11px]">A</span>
+                        <span id="opt-0" class="truncate">Kiri</span>
+                    </button>
+                    <button onclick="setLane(0)" class="bg-amber-500/85 hover:bg-amber-500 border border-amber-200/60 rounded-xl py-1.5 px-2 text-slate-900 transition-all flex items-center justify-center gap-1">
+                        <span class="bg-black/15 px-1.5 rounded text-[11px]">B</span>
+                        <span id="opt-1" class="truncate">Tengah</span>
+                    </button>
+                    <button onclick="setLane(1)" class="bg-emerald-500/80 hover:bg-emerald-500 border border-emerald-200/60 rounded-xl py-1.5 px-2 transition-all flex items-center justify-center gap-1">
+                        <span class="bg-white/20 px-1.5 rounded text-[11px]">C</span>
+                        <span id="opt-2" class="truncate">Kanan</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Menu Utama & Layar Hasil (Di Tengah) -->
+        <main class="my-auto w-full max-w-xl mx-auto pointer-events-auto">
+            <!-- MENU UTAMA -->
+            <section id="menu-screen" class="glass-panel rounded-3xl p-6 sm:p-8 text-center animate-pop">
+                <div class="inline-flex items-center gap-2 bg-sky-400/20 border border-sky-300/40 rounded-full px-4 py-1 text-xs font-bold uppercase tracking-wider text-sky-200 mb-3">
+                    <span>🚌 PAI Kelas 8 • 3D Ocean Bus Traffic</span>
+                </div>
+                <h1 class="font-display text-3xl sm:text-5xl font-bold text-white drop-shadow mb-2">
+                    Bus Iman 3D
+                </h1>
+                <p class="text-sky-100 font-semibold text-sm sm:text-base mb-5">
+                    Iman kepada Nabi dan Rasul Allah
+                </p>
+
+                <div class="grid grid-cols-3 gap-2.5 mb-6 text-xs sm:text-sm">
+                    <div class="bg-sky-950/55 border border-sky-400/30 rounded-2xl p-3">
+                        <div class="text-2xl mb-1">🧭</div>
+                        <div class="font-bold text-sky-200">5 Soal</div>
+                        <div class="text-sky-300/80 text-[11px]">Pilih Jalur A/B/C</div>
+                    </div>
+                    <div class="bg-sky-950/55 border border-sky-400/30 rounded-2xl p-3">
+                        <div class="text-2xl mb-1">🏆</div>
+                        <div class="font-bold text-amber-300">Nilai 100</div>
+                        <div class="text-sky-300/80 text-[11px]">+20 / Benar</div>
+                    </div>
+                    <div class="bg-sky-950/55 border border-sky-400/30 rounded-2xl p-3">
+                        <div class="text-2xl mb-1">❤️</div>
+                        <div class="font-bold text-rose-300">3 Nyawa</div>
+                        <div class="text-sky-300/80 text-[11px]">Salah = -1 Nyawa</div>
+                    </div>
+                </div>
+
+                <button onclick="startGame()" class="game-btn w-full sm:w-auto px-10 py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-900 font-display font-bold text-xl border-2 border-amber-200">
+                    MULAI BERKENDARA ▶
+                </button>
+                <p class="text-sky-200/80 text-xs mt-4">
+                    🎮 Gunakan panah <b>← / →</b>, tombol <b>A/B/C</b>, atau geser layar untuk pindah jalur bus!
+                </p>
+            </section>
+
+            <!-- HASIL AKHIR -->
+            <section id="result-screen" class="hidden glass-panel rounded-3xl p-6 sm:p-8 text-center animate-pop">
+                <div id="result-emoji" class="text-6xl mb-2">🏆</div>
+                <h2 id="result-title" class="font-display text-3xl font-bold text-white mb-1">Pelayaran Selesai!</h2>
+                <p id="result-subtitle" class="text-sky-200 text-sm mb-6">Luar biasa!</p>
+
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="bg-sky-950/60 border border-amber-400/40 rounded-2xl p-4">
+                        <div class="text-xs uppercase font-bold text-amber-200">Nilai Akhir</div>
+                        <div id="final-score" class="font-display text-4xl font-bold text-amber-400 mt-1">100</div>
+                    </div>
+                    <div class="bg-sky-950/60 border border-rose-400/40 rounded-2xl p-4">
+                        <div class="text-xs uppercase font-bold text-rose-200">Sisa Nyawa</div>
+                        <div id="final-lives" class="font-display text-3xl font-bold text-rose-300 mt-2">❤️❤️❤️</div>
+                    </div>
+                </div>
+
+                <button onclick="startGame()" class="game-btn w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-900 font-display font-bold text-lg border-2 border-emerald-200">
+                    MAIN LAGI ↻
+                </button>
+            </section>
+        </main>
+
+        <!-- Kontrol Kemudi Bawah (Khusus Saat Bermain, Nyaman untuk HP & Desktop) -->
+        <div id="controls-bar" class="hidden w-full max-w-md mx-auto flex justify-between items-center gap-4 pb-1 pointer-events-auto">
+            <button onclick="moveLane(-1)" class="game-btn flex-1 py-3.5 rounded-2xl bg-sky-600/85 hover:bg-sky-500 border-2 border-sky-300/60 font-display font-bold text-lg">
+                ⬅️ KIRI
+            </button>
+            <button onclick="moveLane(1)" class="game-btn flex-1 py-3.5 rounded-2xl bg-sky-600/85 hover:bg-sky-500 border-2 border-sky-300/60 font-display font-bold text-lg">
+                KANAN ➡️
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ==========================================
+         * 1. BANK SOAL PAI KELAS 8 (5 SOAL)
+         * Materi: Iman kepada Nabi dan Rasul Allah
+         * 3 Opsi untuk 3 Jalur Laut (A, B, C)
+         * ==========================================
+         */
+        const questions = [
+            {
+                text: "Sifat wajib rasul yang artinya selalu jujur dan tidak pernah berbohong adalah...",
+                options: ["Amanah", "Siddiq", "Fatanah"],
+                answer: 1
+            },
+            {
+                text: "Perbedaan utama Rasul dibanding Nabi adalah Rasul wajib...",
+                options: ["Menyampaikan wahyu", "Membuat kapal", "Hidup di gua"],
+                answer: 0
+            },
+            {
+                text: "Berikut ini yang termasuk Rasul Ulul Azmi adalah...",
+                options: ["Nabi Adam a.s.", "Nabi Yusuf a.s.", "Nabi Musa a.s."],
+                answer: 2
+            },
+            {
+                text: "Sifat mustahil bagi rasul 'Kitman' artinya...",
+                options: ["Menyembunyikan wahyu", "Berkhianat", "Bodoh"],
+                answer: 0
+            },
+            {
+                text: "Sifat wajib rasul 'Fatanah' memiliki arti...",
+                options: ["Dapat dipercaya", "Cerdas / Bijaksana", "Menyampaikan"],
+                answer: 1
+            }
+        ];
+
+        /**
+         * ==========================================
+         * 2. STATE GAME & AUDIO (TONE.JS)
+         * ==========================================
+         */
+        let gameState = 'menu'; // 'menu', 'playing', 'gameover'
+        let currentIndex = 0;
+        let score = 0;
+        let lives = 3;
+        let currentLane = 0; // -1 (kiri), 0 (tengah), 1 (kanan)
+        const laneWidth = 4.2;
+        let gateZ = -58;
+        let gateSpeed = 11;
+        let gateResolved = false;
+
+        let soundEnabled = true;
+        let synth = null;
+
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.Synth().toDestination();
+            }
+            if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') {
+                Tone.start();
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled || !synth) return;
+            try {
+                const now = Tone.now();
+                if (type === 'move') {
+                    synth.triggerAttackRelease('G4', '0.05', now);
+                } else if (type === 'correct') {
+                    synth.triggerAttackRelease('C5', '0.1', now);
+                    synth.triggerAttackRelease('E5', '0.1', now + 0.08);
+                    synth.triggerAttackRelease('G5', '0.2', now + 0.16);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease('A2', '0.2', now);
+                    synth.triggerAttackRelease('F2', '0.25', now + 0.12);
+                } else if (type === 'win') {
+                    synth.triggerAttackRelease('C5', '0.12', now);
+                    synth.triggerAttackRelease('E5', '0.12', now + 0.12);
+                    synth.triggerAttackRelease('G5', '0.12', now + 0.24);
+                    synth.triggerAttackRelease('C6', '0.35', now + 0.36);
+                }
+            } catch (e) {}
+        }
+
+        document.getElementById('sound-toggle').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        /**
+         * ==========================================
+         * 3. KONTROL PEMAIN (KEYBOARD, KLIK, SWIPE)
+         * ==========================================
+         */
+        function moveLane(dir) {
+            if (gameState !== 'playing') return;
+            const next = Math.max(-1, Math.min(1, currentLane + dir));
+            if (next !== currentLane) {
+                currentLane = next;
+                playSound('move');
+            }
+        }
+
+        function setLane(lane) {
+            if (gameState !== 'playing') return;
+            if (lane !== currentLane) {
+                currentLane = lane;
+                playSound('move');
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLane(-1);
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveLane(1);
+        });
+
+        let touchStartX = 0;
+        window.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
+        }, { passive: true });
+        window.addEventListener('touchend', (e) => {
+            if (gameState !== 'playing') return;
+            const dx = e.changedTouches[0].clientX - touchStartX;
+            if (Math.abs(dx) > 40) {
+                moveLane(dx > 0 ? 1 : -1);
+            }
+        }, { passive: true });
+
+        /**
+         * ==========================================
+         * 4. LOGIKA PERMAINAN
+         * ==========================================
+         */
+        const menuScreen = document.getElementById('menu-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const hudContainer = document.getElementById('hud-container');
+        const controlsBar = document.getElementById('controls-bar');
+        const feedbackPill = document.getElementById('feedback-pill');
+        const questionPanel = document.getElementById('question-panel');
+
+        function startGame() {
+            initAudio();
+            gameState = 'playing';
+            currentIndex = 0;
+            score = 0;
+            lives = 3;
+            currentLane = 0;
+            gateSpeed = 11;
+
+            menuScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            hudContainer.classList.remove('hidden');
+            controlsBar.classList.remove('hidden');
+            feedbackPill.classList.add('hidden');
+
+            updateHUD();
+            spawnQuestionGate();
+        }
+
+        function updateHUD() {
+            document.getElementById('question-progress').textContent = `${Math.min(currentIndex + 1, questions.length)} / ${questions.length}`;
+            document.getElementById('score-display').textContent = score;
+            document.getElementById('lives-display').textContent = '❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, 3 - lives));
+        }
+
+        function spawnQuestionGate() {
+            const q = questions[currentIndex];
+            document.getElementById('question-text').textContent = q.text;
+            document.getElementById('opt-0').textContent = q.options[0];
+            document.getElementById('opt-1').textContent = q.options[1];
+            document.getElementById('opt-2').textContent = q.options[2];
+
+            gateZ = -60;
+            gateResolved = false;
+            gateGroup.visible = true;
+            gateGroup.position.z = gateZ;
+        }
+
+        function showFeedback(text, isCorrect) {
+            feedbackPill.textContent = text;
+            feedbackPill.className = `px-3 py-1 rounded-full text-xs sm:text-sm font-bold shadow ${isCorrect ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`;
+            feedbackPill.classList.remove('hidden');
+            if (!isCorrect) {
+                questionPanel.classList.remove('animate-shake');
+                void questionPanel.offsetWidth;
+                questionPanel.classList.add('animate-shake');
+            }
+            setTimeout(() => feedbackPill.classList.add('hidden'), 1200);
+        }
+
+        function handleGatePass() {
+            if (gateResolved) return;
+            gateResolved = true;
+
+            const chosenIndex = currentLane + 1; // -1->0, 0->1, 1->2
+            const q = questions[currentIndex];
+
+            if (chosenIndex === q.answer) {
+                score += 20;
+                playSound('correct');
+                showFeedback('✅ Benar! +20', true);
+            } else {
+                lives = Math.max(0, lives - 1);
+                playSound('wrong');
+                showFeedback('❌ Salah! -1 Nyawa', false);
+            }
+
+            updateHUD();
+            currentIndex++;
+
+            setTimeout(() => {
+                if (gameState !== 'playing') return;
+                if (lives <= 0 || currentIndex >= questions.length) {
+                    endGame();
+                } else {
+                    spawnQuestionGate();
+                }
+            }, 650);
+        }
+
+        function endGame() {
+            gameState = 'gameover';
+            gateGroup.visible = false;
+            hudContainer.classList.add('hidden');
+            controlsBar.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('final-lives').textContent = '❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, 3 - lives));
+
+            if (score === 100) {
+                playSound('win');
+                document.getElementById('result-emoji').textContent = '🏆';
+                document.getElementById('result-title').textContent = 'Nilai Sempurna 100!';
+                document.getElementById('result-subtitle').textContent = 'MasyaAllah, pemahamanmu tentang Iman kepada Nabi dan Rasul sangat baik!';
+            } else if (lives <= 0) {
+                document.getElementById('result-emoji').textContent = '🌊';
+                document.getElementById('result-title').textContent = 'Nyawa Habis!';
+                document.getElementById('result-subtitle').textContent = 'Jangan menyerah, ayo berlayar lagi dan raih nilai 100!';
+            } else {
+                playSound('win');
+                document.getElementById('result-emoji').textContent = '🎉';
+                document.getElementById('result-title').textContent = 'Pelayaran Selesai!';
+                document.getElementById('result-subtitle').textContent = 'Kerja bagus! Terus tingkatkan pemahamanmu.';
+            }
+        }
+
+        /**
+         * ==========================================
+         * 5. SCENE 3D LAUT, KAPAL & GERBANG (THREE.JS)
+         * ==========================================
+         */
+        let scene, camera, renderer, waterMesh, waterOriginalY = [];
+        let boatGroup, gateGroup, islands = [], laneBuoys = [];
+        let clock;
+
+        function createLabelTexture(letter, bgColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 16;
+            ctx.strokeRect(8, 8, 240, 240);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 140px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(letter, 128, 134);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            clock = new THREE.Clock();
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x38bdf8);
+            scene.fog = new THREE.FogExp2(0x0284c7, 0.014);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
+            camera.position.set(0, 7.2, 13.5);
+            camera.lookAt(0, 0.8, -10);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // Cahaya
+            scene.add(new THREE.AmbientLight(0xe0f2fe, 0.9));
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            sun.position.set(20, 35, 15);
+            scene.add(sun);
+
+            // Lautan 3D Bergelombang (di bawah & samping jembatan)
+            const waterGeo = new THREE.PlaneGeometry(140, 140, 28, 28);
+            waterGeo.rotateX(-Math.PI / 2);
+            const posAttr = waterGeo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) waterOriginalY.push(posAttr.getY(i));
+            const waterMat = new THREE.MeshPhongMaterial({
+                color: 0x0284c7,
+                emissive: 0x0369a1,
+                emissiveIntensity: 0.25,
+                shininess: 85,
+                flatShading: true
+            });
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            waterMesh.position.set(0, -1.6, -25);
+            scene.add(waterMesh);
+
+            // Jembatan Jalan Raya 3 Jalur di atas Laut (Nuansa Bus Traffic)
+            const road = new THREE.Mesh(
+                new THREE.BoxGeometry(13.6, 0.6, 120),
+                new THREE.MeshPhongMaterial({ color: 0x334155, flatShading: true })
+            );
+            road.position.set(0, -0.35, -30);
+            scene.add(road);
+
+            // Pagar Pembatas Jembatan Kiri & Kanan
+            const railMat = new THREE.MeshPhongMaterial({ color: 0x94a3b8 });
+            [-6.7, 6.7].forEach(x => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.9, 120), railMat);
+                rail.position.set(x, 0.3, -30);
+                scene.add(rail);
+            });
+
+            // Marka Jalan Putus-Putus Bergerak (Pembatas 3 Jalur)
+            const dashGeo = new THREE.BoxGeometry(0.25, 0.08, 3.2);
+            const dashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            for (let z = 8; z > -76; z -= 8) {
+                [-2.1, 2.1].forEach(x => {
+                    const b = new THREE.Mesh(dashGeo, dashMat);
+                    b.position.set(x, -0.02, z);
+                    scene.add(b);
+                    laneBuoys.push(b);
+                });
+            }
+
+            // Pulau Dekorasi di Kiri & Kanan
+            const islandGeo = new THREE.ConeGeometry(4.5, 4, 6);
+            const islandMat = new THREE.MeshPhongMaterial({ color: 0xfde047, flatShading: true });
+            const treeMat = new THREE.MeshPhongMaterial({ color: 0x10b981, flatShading: true });
+            for (let i = 0; i < 10; i++) {
+                const isl = new THREE.Group();
+                const sand = new THREE.Mesh(islandGeo, islandMat);
+                isl.add(sand);
+                const tree = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 5), treeMat);
+                tree.position.y = 2.8;
+                isl.add(tree);
+                const side = i % 2 === 0 ? -1 : 1;
+                isl.position.set(side * (13 + Math.random() * 10), -0.6, -i * 10);
+                scene.add(isl);
+                islands.push(isl);
+            }
+
+            // Bus 3D Pemain (Ocean Bus Traffic)
+            boatGroup = new THREE.Group();
+
+            // Bodi Utama Bus
+            const busBody = new THREE.Mesh(
+                new THREE.BoxGeometry(2.1, 1.5, 4.2),
+                new THREE.MeshPhongMaterial({ color: 0xf59e0b, flatShading: true })
+            );
+            busBody.position.y = 1.0;
+            boatGroup.add(busBody);
+
+            // Atap Bus Putih
+            const busRoof = new THREE.Mesh(
+                new THREE.BoxGeometry(2.0, 0.25, 4.0),
+                new THREE.MeshPhongMaterial({ color: 0xf8fafc, flatShading: true })
+            );
+            busRoof.position.y = 1.85;
+            boatGroup.add(busRoof);
+
+            // Kaca Depan & Belakang
+            const windowMat = new THREE.MeshPhongMaterial({ color: 0x38bdf8, shininess: 100 });
+            const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.65, 0.1), windowMat);
+            frontGlass.position.set(0, 1.25, -2.08);
+            boatGroup.add(frontGlass);
+
+            const backGlass = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.6, 0.1), windowMat);
+            backGlass.position.set(0, 1.25, 2.08);
+            boatGroup.add(backGlass);
+
+            // Jendela Samping
+            const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.55, 3.2), windowMat);
+            sideGlass.position.set(0, 1.25, 0);
+            boatGroup.add(sideGlass);
+
+            // Lampu Belakang Merah
+            const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            [-0.7, 0.7].forEach(x => {
+                const light = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.22, 0.1), tailLightMat);
+                light.position.set(x, 0.55, 2.1);
+                boatGroup.add(light);
+            });
+
+            // 4 Roda Bus
+            const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12);
+            wheelGeo.rotateZ(Math.PI / 2);
+            const wheelMat = new THREE.MeshPhongMaterial({ color: 0x0f172a });
+            [[-1.05, 0.42, -1.3], [1.05, 0.42, -1.3], [-1.05, 0.42, 1.3], [1.05, 0.42, 1.3]].forEach(pos => {
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.position.set(pos[0], pos[1], pos[2]);
+                boatGroup.add(wheel);
+            });
+
+            boatGroup.position.set(0, 0, 4.5);
+            scene.add(boatGroup);
+
+            // Gerbang Pilihan Jawaban (A, B, C)
+            gateGroup = new THREE.Group();
+            const gateColors = ['#f43f5e', '#f59e0b', '#10b981'];
+            const gateLetters = ['A', 'B', 'C'];
+            [-laneWidth, 0, laneWidth].forEach((x, idx) => {
+                const tex = createLabelTexture(gateLetters[idx], gateColors[idx]);
+                const box = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.6, 2.6, 0.5),
+                    new THREE.MeshBasicMaterial({ map: tex })
+                );
+                box.position.set(x, 1.6, 0);
+                gateGroup.add(box);
+            });
+            gateGroup.visible = false;
+            scene.add(gateGroup);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.getElapsedTime();
+
+            // Animasi Ombak
+            const posAttr = waterMesh.geometry.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                const x = posAttr.getX(i);
+                const z = posAttr.getZ(i);
+                posAttr.setY(i, waterOriginalY[i] + Math.sin(x * 0.2 + t * 2) * 0.35 + Math.cos(z * 0.2 + t * 2.5) * 0.25);
+            }
+            posAttr.needsUpdate = true;
+
+            // Gerak Pelampung Jalur & Pulau (Efek Traffic/Melaju)
+            const worldSpeed = gameState === 'playing' ? 16 : 6;
+            laneBuoys.forEach(b => {
+                b.position.z += worldSpeed * dt;
+                if (b.position.z > 10) b.position.z -= 80;
+            });
+            islands.forEach(isl => {
+                isl.position.z += worldSpeed * dt * 0.8;
+                if (isl.position.z > 15) isl.position.z -= 100;
+            });
+
+            // Gerak Halus Bus ke Jalur Target (di atas jembatan)
+            const targetX = currentLane * laneWidth;
+            boatGroup.position.x += (targetX - boatGroup.position.x) * 10 * dt;
+            boatGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.03;
+            boatGroup.rotation.z = (boatGroup.position.x - targetX) * 0.06;
+
+            // Gerak Gerbang Jawaban
+            if (gameState === 'playing' && gateGroup.visible) {
+                gateZ += gateSpeed * dt;
+                gateGroup.position.z = gateZ;
+
+                if (gateZ >= 3.8 && !gateResolved) {
+                    handleGatePass();
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            init3D();
+            animate();
+        };
+    </script>
+</body>
+</html>
